@@ -1,33 +1,37 @@
 <div align="center">
-  <h1>🤖 Metis: Ultra-Lightweight Personal AI Assistant in Rust</h1>
+  <h1>🤖 Metis: A Personal AI Assistant for Windows, in Rust</h1>
   <p>
     <img src="https://img.shields.io/badge/rust-≥1.84-orange?logo=rust" alt="Rust">
     <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
     <img src="https://img.shields.io/badge/tests-750%2B%20passed-brightgreen" alt="Tests">
-    <img src="https://img.shields.io/badge/RAM-<%208MB-blue" alt="RAM">
-    <img src="https://img.shields.io/badge/binary-static%20single%20file-blue" alt="Binary">
+    <img src="https://img.shields.io/badge/RAM-~35%20MB-blue" alt="RAM">
+    <img src="https://img.shields.io/badge/binary-single%20file%20~16%20MB-blue" alt="Binary">
   </p>
   <p><em>Metis is a Native Windows enhanced Rust reimplementation of <a href="https://github.com/HKUDS/nanobot">nanobot</a> for educational and research purposes.</em></p>
 </div>
 
 ---
 
-🦀 **Metis** is an **ultra-lightweight** personal AI assistant built entirely in Rust.
+🦀 **Metis** is a personal AI assistant for Windows, built in Rust. It talks to you on Telegram, WhatsApp, Discord, Slack, email, a native desktop app and the terminal; it runs commands, reads and writes files, browses the web, works with Microsoft 365 mail and SharePoint, and runs scheduled jobs.
 
-⚡️ Ships as a **single static binary** (~18K lines of Rust) with no Python, no pip, no runtime dependencies.
+⚡️ Ships as **one binary** (~47K lines of Rust, ~16 MB) with no Python, no pip, no runtime dependencies. WhatsApp uses a small Node.js bridge.
 
-🎯 **Feature-complete** port of nanobot: same config format, same channels, same skills, same CLI.
+🛡️ Built to be **trusted with real work**: an event log records what actually ran, every reply shows that record next to the agent's words, claims that no tool supports are caught, and destructive changes wait for your approval. See [Trust: What Really Happened](#️-trust-what-really-happened).
+
+👥 **Several agents**, each with its own model and job (cloud or local via Ollama), hand work to each other. A **heartbeat** works through open tasks at no cost when there are none, and a **daily reflection** sends you a morning note with suggestions.
+
+🎯 Started as a port of [nanobot](https://github.com/HKUDS/nanobot): same config format, channels, skills and CLI, then extended well beyond it.
 
 > [!IMPORTANT]
-> Metis is currently in **beta**. Some agent-side command narration/recovery paths are still being hardened, especially in cross-channel (Telegram/gateway) workflows.
+> Metis is in **beta** and used daily. Report anything where its account of a task and `Metis events` disagree.
 
 | Metric | Metis | nanobot |
 |--------|--------|---------|
 | Language | Rust | Python |
-| Binary | Single static file | pip install + 50+ deps |
-| RAM | < 8 MB | ~50-100 MB |
+| Install | One binary | pip install + 50+ deps |
+| RAM (gateway, measured) | ~35 MB | ~50-100 MB |
 | Startup | < 1 s | 2-4 s |
-| LOC (core) | ~18,372 | ~3,510 |
+| Lines of code | ~47,000 | ~3,510 (core) |
 | Cross-compile | x86_64, ARM64, RISC-V | Python-only |
 
 ## 📦 Install
