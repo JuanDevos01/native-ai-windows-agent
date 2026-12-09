@@ -513,6 +513,11 @@ pub fn strip_reasoning_tags(text: &str) -> String {
 
 /// What the person would actually see of a reply: reasoning removed,
 /// including a `<think>` block that was cut off and never closed.
+/// Message metadata: cap on tool steps for this run.
+const META_MAX_STEPS: &str = "max_steps";
+/// Message metadata: run without the session's earlier history.
+const META_FRESH_HISTORY: &str = "fresh_history";
+
 /// Output limit for the rest of a turn after the model was cut off mid-reasoning.
 const REASONING_CUTOFF_MAX_TOKENS: u32 = 32_768;
 
@@ -4097,7 +4102,20 @@ Write-Host "CONFIG_UPDATED=$cfgPath"
         } else {
             12
         };
-        let history = self.sessions.get_history(&session_key, history_limit);
+        // A background check-in starts clean: carrying every earlier round as
+        // history made each heartbeat resend all the previous ones.
+        let history = if msg.metadata.contains_key(META_FRESH_HISTORY) {
+            Vec::new()
+        } else {
+            self.sessions.get_history(&session_key, history_limit)
+        };
+        // A caller may cap this run below the configured step limit.
+        let max_iterations = msg
+            .metadata
+            .get(META_MAX_STEPS)
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .map_or(self.max_iterations, |n| n.min(self.max_iterations));
 
         // Recall relevant long-term memories for this message. Direct chat
         // (CPU-bound local models) gets a lean recall; tool-capable models
@@ -4219,14 +4237,14 @@ Write-Host "CONFIG_UPDATED=$cfgPath"
             let _ = self.bus.publish_outbound(goal_msg).await;
         }
 
-        for iteration in 0..self.max_iterations {
+        for iteration in 0..max_iterations {
             debug!(iteration = iteration, "LLM call");
 
             // On the final allowed iteration, force a clean wrap-up: disable tools and ask
             // the model to write a structured answer that addresses the original question.
             // The model has full context (everything it read/ran), so it can answer properly
             // instead of us synthesising a hardcoded summary.
-            let is_last_iteration = iteration + 1 >= self.max_iterations;
+            let is_last_iteration = iteration + 1 >= max_iterations;
             if is_last_iteration && !task_steps.is_empty() && !wrapup_injected {
                 messages.push(Message::user(WRAPUP_INSTRUCTION));
                 wrapup_injected = true;
@@ -5249,6 +5267,22 @@ Call the tool now to actually do it (or, if this was only a question, just answe
         text: &str,
     ) -> Result<String> {
         let msg = InboundMessage::new(channel, "scheduler", chat_id, text);
+        let response = self.process_message(&msg).await?;
+        Ok(response.content)
+    }
+
+    /// Like [`process_direct_session`], for a background run: at most
+    /// `max_steps` tool steps and no earlier conversation as history.
+    pub async fn process_direct_session_bounded(
+        &self,
+        channel: &str,
+        chat_id: &str,
+        text: &str,
+        max_steps: usize,
+    ) -> Result<String> {
+        let mut msg = InboundMessage::new(channel, "scheduler", chat_id, text);
+        msg.metadata.insert(META_MAX_STEPS.to_string(), max_steps.to_string());
+        msg.metadata.insert(META_FRESH_HISTORY.to_string(), "1".to_string());
         let response = self.process_message(&msg).await?;
         Ok(response.content)
     }
@@ -6893,6 +6927,24 @@ Write-Output "hello"
             "expected question-anchored summary, got: {result}"
         );
         assert!(result.contains("**Steps taken:**"), "expected steps section, got: {result}");
+    }
+
+    #[tokio::test]
+    async fn a_bounded_background_run_stops_at_its_step_cap() {
+        // A heartbeat round once ran 30 tool steps, each resending a 200 KB
+        // prompt. A bounded run must stop at its cap.
+        let tool_call = ToolCall::new("call_loop", "list_dir", r#"{"path": "/tmp"}"#);
+        let responses: Vec<LlmResponse> = (0..20)
+            .map(|_| LlmResponse { tool_calls: vec![tool_call.clone()], ..Default::default() })
+            .collect();
+        let provider = Arc::new(MockProvider::new(responses));
+        let agent = create_test_loop(provider.clone());
+        agent
+            .process_direct_session_bounded("heartbeat", "default", "check-in", 3)
+            .await
+            .unwrap();
+        let used = 20 - provider.responses.lock().unwrap().len();
+        assert_eq!(used, 3, "made {used} model calls with a cap of 3");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::agent_builder::build_agent_loop;
 /// Run a single heartbeat tick against the configured workspace.
 #[derive(Args)]
 pub struct HeartbeatArgs {
-    /// Run even when HEARTBEAT.md has no actionable tasks
+    /// Run even if the open tasks are unchanged since the last check-in
     #[arg(long, default_value_t = false)]
     force: bool,
 }
@@ -30,7 +30,12 @@ pub async fn run(args: HeartbeatArgs) -> Result<()> {
         let agent = agent.clone();
         Box::pin(async move {
             agent
-                .process_direct_session("heartbeat", "manual", &prompt)
+                .process_direct_session_bounded(
+                    "heartbeat",
+                    "manual",
+                    &prompt,
+                    metis_core::heartbeat::HEARTBEAT_MAX_STEPS,
+                )
                 .await
         })
     });
@@ -47,10 +52,10 @@ pub async fn run(args: HeartbeatArgs) -> Result<()> {
     println!("  Workspace: {}", workspace.display());
     println!("  HEARTBEAT.md: {}", path.display());
 
-    if service.is_file_empty() && !args.force {
+    if service.is_file_empty() {
         println!();
-        println!("  No actionable tasks in HEARTBEAT.md (headers/comments only).");
-        println!("  Add tasks under ## Active Tasks, or run: metis heartbeat --force");
+        println!("  No open tasks in HEARTBEAT.md - nothing to send, no model call.");
+        println!("  Add a task as a line like:  - [ ] check that port 5003 answers");
         return Ok(());
     }
 

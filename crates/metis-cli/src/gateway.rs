@@ -137,6 +137,44 @@ pub async fn restart() -> Result<()> {
 /// saying so, the model narrates instead — a real run ended with the user
 /// receiving "Done! Sent 5 headlines to Telegram." while the headlines
 /// themselves went nowhere.
+/// Cron jobs whose last run failed, for the heartbeat - one entry per failed
+/// run, so the same failure is looked at once, not every half hour.
+fn failed_cron_jobs_source() -> metis_core::heartbeat::AttentionFn {
+    let path = metis_core::utils::get_data_path().join("cron").join("jobs.json");
+    Arc::new(move || failed_cron_jobs(&path))
+}
+
+fn failed_cron_jobs(path: &std::path::Path) -> Vec<(String, String)> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(store) = serde_json::from_str::<metis_cron::types::CronStore>(&text) else {
+        return Vec::new();
+    };
+    store
+        .jobs
+        .iter()
+        .filter(|j| j.enabled && j.state.last_status == Some(metis_cron::types::JobStatus::Error))
+        .map(|j| {
+            let at = j.state.last_run_at_ms.unwrap_or_default();
+            let when = chrono::DateTime::from_timestamp_millis(at)
+                .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_else(|| "?".into());
+            let why = j
+                .state
+                .last_error
+                .as_deref()
+                .and_then(|e| e.lines().find(|l| !l.trim().is_empty()))
+                .unwrap_or("no error text recorded");
+            let why: String = why.chars().take(200).collect();
+            (
+                format!("cron:{}:{at}", j.id),
+                format!("cron job `{}` ({}) failed at {when}: {why}", j.name, j.id),
+            )
+        })
+        .collect()
+}
+
 fn cron_delivery_prompt(message: &str) -> String {
     format!(
         "{message}\n\n[Metis scheduler note — not from the user: your final reply is \
@@ -336,24 +374,34 @@ pub async fn run() -> Result<()> {
     }
     let cron_jobs = cron_service.list_jobs().await;
 
-    // 9. Create heartbeat service (isolated session `heartbeat:default`; not sent to Telegram)
+    // 9. Create heartbeat service (isolated session `heartbeat:default`; not
+    //    sent to Telegram). Each check-in is bounded and starts without the
+    //    earlier rounds as history; failed cron jobs are work items for it.
     let heartbeat = {
         let agent = agent_loop.clone();
         let callback: metis_core::heartbeat::OnHeartbeatFn = Arc::new(move |prompt| {
             let agent = agent.clone();
             Box::pin(async move {
                 agent
-                    .process_direct_session("heartbeat", "default", &prompt)
+                    .process_direct_session_bounded(
+                        "heartbeat",
+                        "default",
+                        &prompt,
+                        metis_core::heartbeat::HEARTBEAT_MAX_STEPS,
+                    )
                     .await
             })
         });
-        Arc::new(HeartbeatService::new(
-            workspace.clone(),
-            Some(bus.clone()),
-            Some(callback),
-            Some(config.heartbeat.interval_seconds()),
-            config.heartbeat.enabled,
-        ))
+        Arc::new(
+            HeartbeatService::new(
+                workspace.clone(),
+                Some(bus.clone()),
+                Some(callback),
+                Some(config.heartbeat.interval_seconds()),
+                config.heartbeat.enabled,
+            )
+            .with_attention(failed_cron_jobs_source()),
+        )
     };
 
     // 10. Create channel manager

@@ -144,6 +144,14 @@ enum Commands {
         turns: usize,
     },
 
+    /// A short factual account of one day across all sessions: what ran,
+    /// what failed, what was asked. Used by the daily reflection.
+    Digest {
+        /// Local date as YYYY-MM-DD (default: yesterday)
+        #[arg(long)]
+        date: Option<String>,
+    },
+
     /// Open the native desktop GUI (mission control + chat)
     Desktop {
         /// Enable debug logging
@@ -232,6 +240,7 @@ async fn run_async(cli: Cli) -> Result<()> {
         } => serve::run(host, port, api_key, logs).await,
         Commands::Agents => inspect_cmd::agents(),
         Commands::Events { session, turns } => inspect_cmd::events(session, turns),
+        Commands::Digest { date } => inspect_cmd::digest(date),
         Commands::Desktop { .. } => unreachable!("desktop is handled in sync main()"),
     }
 }

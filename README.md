@@ -3,7 +3,7 @@
   <p>
     <img src="https://img.shields.io/badge/rust-≥1.84-orange?logo=rust" alt="Rust">
     <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
-    <img src="https://img.shields.io/badge/tests-273%2B%20passed-brightgreen" alt="Tests">
+    <img src="https://img.shields.io/badge/tests-750%2B%20passed-brightgreen" alt="Tests">
     <img src="https://img.shields.io/badge/RAM-<%208MB-blue" alt="RAM">
     <img src="https://img.shields.io/badge/binary-static%20single%20file-blue" alt="Binary">
   </p>
@@ -120,6 +120,52 @@ Metis agent -m "What is 2+2?"
 ```
 
 That's it! Working AI assistant in 2 minutes. 🎉
+
+## 🛡️ Trust: What Really Happened
+
+An agent can say anything about its own work. Metis keeps its own record and shows it next to the agent's words.
+
+- **Event log.** Every message, tool call, the result the tool actually returned, the model's reasoning and every reply are written to `~/.metis/events/<session>.jsonl`. `Metis events <session>` prints it. When the agent's account and the log disagree, the log is right.
+- **"What actually happened" under each reply.** Built from the log, not written by the agent: files read and written, commands run or failed, and `nothing was changed` when nothing was. When no tool ran at all but the reply claims work, it says so.
+- **Claims are checked.** A reply that says "done" after a turn that changed nothing, or quotes numbers that no tool returned, is sent back to the model or flagged before you see it.
+- **You approve destructive changes.** Before a command or write overwrites or deletes existing data, you are asked: *allow once*, *allow for this session*, or *deny*, with the list of what would change. In the desktop that's a dialog, on Telegram a reply 1/2/3, and in the terminal a prompt. Scheduled jobs are never allowed to.
+- **Attachments are read, not guessed.** Text files dropped into the desktop chat go into the message itself (up to 64 KB, or the first 64 KB with a note).
+
+## 👥 Agents
+
+Besides the main agent you can define named agents, each with its own model and job, in `agents.roster` in `config.json`:
+
+```json
+"roster": {
+  "researcher": { "model": "MiniMax-M2.5", "description": "Researches on the web and cites sources." },
+  "coder":      { "model": "MiniMax-M2.7", "description": "Writes and fixes code, checks the result on disk." },
+  "writer":     { "model": "ollama/gemma3:4b", "description": "Translates and rewrites, locally.", "tools": false }
+}
+```
+
+The main agent hands work to them with its `delegate` tool, and the hand-off and the answer are in the event log. `Metis agents` lists every agent, its model, and whether that model can be reached.
+
+## 🫀 Heartbeat & Daily Reflection
+
+Two different things, on purpose:
+
+| | Heartbeat | Daily reflection |
+|---|---|---|
+| When | Every 30 minutes (`heartbeat.intervalMinutes`) | Once a day (a normal cron job) |
+| Works on | Only open tasks in `HEARTBEAT.md` (`- [ ] ...` lines) and cron jobs that failed | Yesterday, from `Metis digest` |
+| Cost | **No model call when there is nothing to do.** Otherwise at most 8 tool steps, no history | One short run |
+| Writes | Its results to `memory/heartbeat/<date>.md`; a task ticked `- [x]` is moved there | A morning note to `memory/reflections/<date>.md`, delivered to your chat |
+| Acts? | On the listed tasks only | **No: suggests only** |
+
+Keep notes out of `HEARTBEAT.md`. Only the open tasks are sent to the model, and an unchanged task list waits 4 hours before it is retried, so a task blocked on your decision can't burn tokens every half hour.
+
+The daily reflection uses the bundled `daily-reflection` skill. To set it up (07:00 local is `0 0 12 * * *` in UTC-5; cron runs on UTC):
+
+```bash
+Metis cron add --name daily-reflection --cron "0 0 12 * * *" \
+  --message "Daily reflection: read the daily-reflection skill and follow it for yesterday. Suggest only." \
+  --deliver --channel telegram --to <chat_id>
+```
 
 ## 🖥️ Local Models (vLLM)
 
@@ -577,6 +623,11 @@ See [SECURITY.md](SECURITY.md) for comprehensive security guidance.
 | `Metis agent --no-markdown` | Plain-text replies |
 | `Metis agent --logs` | Show debug logs |
 | `Metis gateway` | Start all channels + cron + heartbeat |
+| `Metis desktop` | Native desktop app: chat, attachments, approvals, the model's reasoning |
+| `Metis agents` | List agents, their models, and whether each is reachable |
+| `Metis events [session] [--turns N]` | What really happened in a session (omit to list sessions) |
+| `Metis digest [--date YYYY-MM-DD]` | Short factual account of one day (default: yesterday) |
+| `Metis heartbeat [--force]` | Run one heartbeat check-in now |
 | `Metis serve` | Local HTTP API for the agent (Axum; see [HTTP-SERVER.md](HTTP-SERVER.md)) |
 | `Metis status` | Show config & provider status |
 | `Metis model [provider/model]` | Show or change the agent model (no re-onboard) |
@@ -707,10 +758,16 @@ PRs welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 - [x] 13 LLM providers
 - [x] 5 chat channels (Telegram, Discord, WhatsApp, Slack, Email)
 - [x] Cron scheduler
-- [x] Heartbeat service
+- [x] Heartbeat service (task-driven check-in; no model call when idle)
+- [x] Daily reflection (morning note, suggest-only)
+- [x] Event log + `Metis events` / `Metis digest`
+- [x] Human approval for destructive changes
+- [x] Named agents with their own models + delegation
+- [x] Native desktop app
 - [x] Voice transcription (Groq Whisper)
 - [x] WhatsApp bridge (TypeScript + Baileys)
-- [ ] Multi-modal support (images, video)
+- [ ] Multi-modal support (video; images are supported)
+- [ ] Token usage per call in the event log
 - [ ] Enhanced long-term memory
 - [ ] Web UI dashboard
 - [ ] Plugin system for custom tools

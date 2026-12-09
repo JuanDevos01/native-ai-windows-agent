@@ -268,3 +268,198 @@ fn print_session(stem: &str, all: &[Event], turns: usize) {
     }
     println!();
 }
+
+// ─────────────────────────────────────────────
+// metis digest
+// ─────────────────────────────────────────────
+
+/// Upper bound on the digest, so the daily reflection reading it stays cheap.
+const DIGEST_MAX_CHARS: usize = 8000;
+
+/// `metis digest [--date YYYY-MM-DD]` — a compact, factual account of one
+/// local day across every session: what ran, what failed, what the person
+/// asked. Built from the event log by Metis, not by the model. Defaults to
+/// yesterday.
+pub fn digest(date: Option<String>) -> Result<()> {
+    let day = match date {
+        Some(d) => chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d")
+            .map_err(|_| anyhow::anyhow!("--date must look like 2026-11-25, got \"{d}\""))?,
+        None => chrono::Local::now().date_naive() - chrono::Duration::days(1),
+    };
+    let jobs = metis_core::utils::get_data_path().join("cron").join("jobs.json");
+    print!("{}", build_digest(&EventLog::new(EventLog::default_dir()), day, Some(&jobs)));
+    Ok(())
+}
+
+fn build_digest(log: &EventLog, day: chrono::NaiveDate, jobs: Option<&std::path::Path>) -> String {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    let on_day = |e: &Event| e.ts.with_timezone(&chrono::Local).date_naive() == day;
+    let day_start: SystemTime = day
+        .and_hms_opt(0, 0, 0)
+        .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+        .map(Into::into)
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+
+    #[derive(Default)]
+    struct S {
+        turns: Vec<String>,
+        calls: usize,
+        failed: usize,
+        asked: Vec<String>,
+        last_reply: Option<String>,
+    }
+    let mut sessions: BTreeMap<String, S> = BTreeMap::new();
+    let mut failures: Vec<String> = Vec::new();
+    for (_, path, mtime) in log.sessions() {
+        // A file last written before the day began holds nothing from it.
+        if mtime < day_start {
+            continue;
+        }
+        for e in EventLog::read_file(&path).into_iter().filter(|e| on_day(e)) {
+            let s = sessions.entry(e.session.clone()).or_default();
+            if !s.turns.contains(&e.turn) {
+                s.turns.push(e.turn.clone());
+            }
+            let when = e.ts.with_timezone(&chrono::Local).format("%H:%M");
+            match &e.event {
+                EventKind::UserMessage { text } => {
+                    let background = e.session.starts_with("cron:") || e.session.starts_with("heartbeat:");
+                    if !background && s.asked.len() < 3 {
+                        s.asked.push(first_line(text, 100));
+                    }
+                }
+                EventKind::ToolCall { .. } => s.calls += 1,
+                EventKind::ToolResult { tool, outcome, .. } => {
+                    let why = match outcome {
+                        ToolOutcome::Exec { status: ExecStatus::Success, .. } | ToolOutcome::Ok { .. } => None,
+                        ToolOutcome::Exec { status, stderr, command, .. } => Some(format!(
+                            "{} `{}`{}",
+                            match status {
+                                ExecStatus::Timeout => "timed out",
+                                ExecStatus::NotRun => "not run",
+                                _ => "failed",
+                            },
+                            first_line(command, 60),
+                            if stderr.trim().is_empty() {
+                                String::new()
+                            } else {
+                                format!(": {}", first_line(stderr, 100))
+                            }
+                        )),
+                        ToolOutcome::Failed { error } => Some(format!("{tool}: {}", first_line(error, 100))),
+                    };
+                    if let Some(why) = why {
+                        s.failed += 1;
+                        if failures.len() < 15 {
+                            failures.push(format!("{when} {} - {why}", e.session));
+                        }
+                    }
+                }
+                EventKind::AgentReply { text } => s.last_reply = Some(first_line(text, 100)),
+                _ => {}
+            }
+        }
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(out, "Metis digest for {day} (local time) - recorded by Metis from the event log.\n");
+    if sessions.is_empty() {
+        let _ = writeln!(out, "No activity was recorded on this day.");
+    }
+    let _ = writeln!(out, "Sessions:");
+    for (name, s) in &sessions {
+        let _ = writeln!(
+            out,
+            "- {name}: {} turn(s), {} tool call(s), {} failed",
+            s.turns.len(),
+            s.calls,
+            s.failed
+        );
+        for a in &s.asked {
+            let _ = writeln!(out, "    asked: {a}");
+        }
+        if let Some(r) = &s.last_reply {
+            let _ = writeln!(out, "    last reply: {r}");
+        }
+    }
+    if !failures.is_empty() {
+        let _ = writeln!(out, "\nFailures (first {}):", failures.len());
+        for f in &failures {
+            let _ = writeln!(out, "- {f}");
+        }
+    }
+    if let Some(store) = jobs
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<metis_cron::types::CronStore>(&t).ok())
+    {
+        let _ = writeln!(out, "\nScheduled jobs (enabled):");
+        for j in store.jobs.iter().filter(|j| j.enabled) {
+            let status = match &j.state.last_status {
+                Some(metis_cron::types::JobStatus::Error) => format!(
+                    "last run FAILED: {}",
+                    first_line(j.state.last_error.as_deref().unwrap_or("no error text"), 100)
+                ),
+                Some(s) => format!("last run {s:?}").to_lowercase(),
+                None => "never run".to_string(),
+            };
+            let _ = writeln!(out, "- {} ({}): {status}", j.name, j.id);
+        }
+    }
+    if out.chars().count() > DIGEST_MAX_CHARS {
+        out = out.chars().take(DIGEST_MAX_CHARS).collect();
+        out.push_str("\n… (digest cut at 8000 characters)\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn a_digest_states_what_ran_and_what_failed_on_that_day_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = EventLog::new(dir.path());
+        let at = |d: u32| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 11, d, 9, 0, 0)
+                .unwrap()
+                .with_timezone(&chrono::Utc)
+        };
+        let ev = |d: u32, turn: &str, kind: EventKind| {
+            let mut e = Event::new("telegram:1", turn, "main", kind);
+            e.ts = at(d);
+            e
+        };
+        let events = vec![
+            ev(25, "t1", EventKind::UserMessage { text: "send me the news".into() }),
+            ev(25, "t1", EventKind::ToolCall { call_id: "c".into(), tool: "exec".into(), args: serde_json::json!({}) }),
+            ev(25, "t1", EventKind::ToolResult {
+                call_id: "c".into(),
+                tool: "exec".into(),
+                outcome: ToolOutcome::Exec {
+                    command: "python news.py".into(),
+                    exit_code: Some(1),
+                    status: ExecStatus::Failed,
+                    stdout: String::new(),
+                    stderr: "ModuleNotFoundError: feedparser".into(),
+                    truncated: false,
+                },
+            }),
+            ev(25, "t1", EventKind::AgentReply { text: "The news script failed.".into() }),
+            ev(24, "t0", EventKind::UserMessage { text: "from the day before".into() }),
+        ];
+        let lines: Vec<String> = events.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
+        std::fs::write(dir.path().join("telegram_1.jsonl"), lines.join("\n") + "\n").unwrap();
+
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 25).unwrap();
+        let d = build_digest(&log, day, None);
+        assert!(d.contains("telegram:1: 1 turn(s), 1 tool call(s), 1 failed"), "{d}");
+        assert!(d.contains("asked: send me the news"), "{d}");
+        assert!(d.contains("ModuleNotFoundError: feedparser"), "{d}");
+        assert!(!d.contains("from the day before"), "{d}");
+    }
+}
