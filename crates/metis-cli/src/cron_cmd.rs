@@ -38,9 +38,23 @@ pub enum CronCommands {
         #[arg(short, long)]
         name: String,
 
-        /// Prompt message for the agent
-        #[arg(short, long)]
+        /// Prompt message for the agent. With --command: what to write from
+        /// the command's output (one model call, no tools)
+        #[arg(short, long, default_value = "")]
         message: String,
+
+        /// Run this shell command instead of an agent - no model call, no
+        /// tokens. Add --message to have the output written up in one call.
+        #[arg(long)]
+        command: Option<String>,
+
+        /// Seconds the command may run (default 600)
+        #[arg(long)]
+        timeout: Option<u64>,
+
+        /// Most model calls per run for an agent job (default 12)
+        #[arg(long)]
+        max_steps: Option<usize>,
 
         /// Run every N seconds (interval schedule)
         #[arg(short, long)]
@@ -101,13 +115,30 @@ pub async fn dispatch(cmd: CronCommands) -> Result<()> {
         CronCommands::Add {
             name,
             message,
+            command,
+            timeout,
+            max_steps,
             every,
             cron,
             at,
             deliver,
             to,
             channel,
-        } => add_job(name, message, every, cron, at, deliver, to, channel).await,
+        } => {
+            if message.trim().is_empty() && command.as_deref().map_or(true, |c| c.trim().is_empty()) {
+                anyhow::bail!("give --message (an agent job) or --command (runs without a model), or both");
+            }
+            let payload = CronPayload {
+                message,
+                deliver,
+                channel,
+                to,
+                command,
+                timeout_secs: timeout,
+                max_steps,
+            };
+            add_job(name, payload, every, cron, at).await
+        }
         CronCommands::Remove { job_id } => remove_job(&job_id).await,
         CronCommands::Enable { job_id, disable } => enable_job(&job_id, !disable).await,
         CronCommands::Run { job_id } => run_job(&job_id).await,
@@ -332,18 +363,17 @@ fn describe_delay_from_now(ts_ms: i64) -> String {
 /// `Metis cron add`
 async fn add_job(
     name: String,
-    message: String,
+    mut payload: CronPayload,
     every: Option<u64>,
     cron_expr: Option<String>,
     at: Option<String>,
-    deliver: bool,
-    to: Option<String>,
-    channel: Option<String>,
 ) -> Result<()> {
     let name = normalize_cli_value(&name);
-    let message = normalize_cli_value(&message);
-    let to = to.map(|v| normalize_cli_value(&v));
-    let channel = channel.map(|v| normalize_cli_value(&v));
+    payload.message = normalize_cli_value(&payload.message);
+    payload.to = payload.to.map(|v| normalize_cli_value(&v));
+    payload.channel = payload.channel.map(|v| normalize_cli_value(&v));
+    // Only trimmed: stripping outer quotes would break `"python" "a b.py"`.
+    payload.command = payload.command.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let cron_expr = cron_expr.map(|v| normalize_cli_value(&v));
     let at = at.map(|v| normalize_cli_value(&v));
 
@@ -369,18 +399,11 @@ async fn add_job(
         anyhow::bail!("Must specify one of: --every <seconds>, --cron <expression>, or --at <datetime>");
     };
 
-    if deliver && to.is_none() {
+    if payload.deliver && payload.to.is_none() {
         anyhow::bail!(
             "`--deliver` requires `--to <chat_id>` so Metis knows where to send the response"
         );
     }
-
-    let payload = CronPayload {
-        message,
-        deliver,
-        channel,
-        to,
-    };
 
     let job = CronJob::new(name, schedule, payload);
 
@@ -513,15 +536,16 @@ async fn run_job(id: &str) -> Result<()> {
     let config = metis_core::config::load_config(None);
     let agent_loop = crate::agent_builder::build_agent_loop(&config)?;
 
-    let response = agent_loop
-        .process_direct_session("cron", &job.id, &job.payload.message)
-        .await
-        .context("agent processing failed")?;
+    let workspace = crate::helpers::expand_tilde(&config.agents.defaults.workspace);
+    let result = crate::cron_runner::run_job(&agent_loop, &job, &workspace).await;
 
     // Persist outcome without invoking the gateway callback (already ran above).
-    service
-        .execute_job(id, Some(Ok(response.clone())))
-        .await;
+    let recorded = match &result {
+        Ok(r) => Ok(r.clone()),
+        Err(e) => Err(anyhow::anyhow!("{e:#}")),
+    };
+    service.execute_job(id, Some(recorded)).await;
+    let response = result.context("the job failed")?;
 
     println!();
     println!("{}", "🦀 Metis".cyan().bold());

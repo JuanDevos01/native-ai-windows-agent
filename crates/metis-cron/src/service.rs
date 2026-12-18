@@ -509,6 +509,21 @@ impl CronService {
                             error = %e,
                             "cron job failed"
                         );
+                        // A job that delivers its result must also say when
+                        // there is no result - otherwise it just goes quiet.
+                        if let (true, Some(to)) = (j.payload.deliver, j.payload.to.clone()) {
+                            let outbound = OutboundMessage {
+                                channel: j.payload.channel.clone().unwrap_or_else(|| "telegram".to_string()),
+                                chat_id: to,
+                                content: format!("⚠ Scheduled job \"{}\" failed: {e}", j.name),
+                                reply_to: None,
+                                media: Vec::new(),
+                                metadata: std::collections::HashMap::new(),
+                            };
+                            if let Err(err) = self.bus.publish_outbound(outbound).await {
+                                error!(error = %err, "failed to deliver cron failure notice");
+                            }
+                        }
                     }
                     None => {
                         j.state.last_status = Some(JobStatus::Skipped);
@@ -646,6 +661,7 @@ mod tests {
                     deliver: true,
                     channel: Some("telegram".into()),
                     to: Some("12345".into()),
+                    ..Default::default()
                 },
             );
             svc.add_job(job).await.unwrap();
@@ -797,6 +813,7 @@ mod tests {
                 deliver: true,
                 channel: Some("telegram".into()),
                 to: Some("user123".into()),
+                ..Default::default()
             },
         );
         let id = svc.add_job(job).await.unwrap();

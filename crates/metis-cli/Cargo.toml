@@ -55,4 +55,4 @@ tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 # Ctrl+V with only an image on the clipboard produces no egui event; read the key directly.
-windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_Threading"] }

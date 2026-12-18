@@ -99,15 +99,25 @@ impl ContextBuilder {
 
     /// Build the full system prompt.
     pub fn build_system_prompt(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
+        self.system_prompt_parts()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n")
+    }
+
+    /// The system prompt as labelled parts, in order. `metis context` shows
+    /// these with their sizes, so anyone can see what every model call carries.
+    pub fn system_prompt_parts(&self) -> Vec<(String, String)> {
+        let mut parts: Vec<(String, String)> = Vec::new();
 
         // 1) Identity
-        parts.push(self.build_identity());
+        parts.push(("identity & operating rules".into(), self.build_identity()));
 
         // 1b) Team role - stated before anything else that could suggest the
         // agent is talking to the user directly.
         if let Some((name, job)) = &self.role {
-            parts.push(format!(
+            parts.push(("team role".into(), format!(
                 "## Your role\n\n\
                  You are the `{name}` agent in a team. Your job: {job}\n\n\
                  The main agent gives you one task at a time. You do NOT talk to the user and \
@@ -116,7 +126,7 @@ impl ContextBuilder {
                  contents or text that were asked for. Do not narrate what you did, do not offer \
                  further help, and never state a value you did not get from a tool. If you could \
                  not do it, say exactly what failed."
-            ));
+            )));
         }
 
         // 2) Bootstrap files
@@ -125,14 +135,14 @@ impl ContextBuilder {
             if path.is_file() {
                 if let Ok(content) = std::fs::read_to_string(&path) {
                     debug!(file = filename, "loaded bootstrap file");
-                    parts.push(format!("## {filename}\n\n{content}"));
+                    parts.push((filename.to_string(), format!("## {filename}\n\n{content}")));
                 }
             }
         }
 
         // 3) Memory context (via MemoryStore)
         if let Some(memory) = self.memory.get_memory_context() {
-            parts.push(memory);
+            parts.push(("memory (MEMORY.md + today's notes)".into(), memory));
         }
 
         // 4) Always-on skills (full body injected)
@@ -140,23 +150,26 @@ impl ContextBuilder {
         if !always_skills.is_empty() {
             let always_content = self.skills.load_skills_for_context(&always_skills);
             if !always_content.is_empty() {
-                parts.push(format!("# Active Skills\n\n{always_content}"));
+                parts.push((
+                    format!("always-on skills ({})", always_skills.join(", ")),
+                    format!("# Active Skills\n\n{always_content}"),
+                ));
             }
         }
 
         // 5) Skills summary (XML catalogue — agent uses read_file for on-demand loading)
         let skills_summary = self.skills.build_skills_summary();
         if !skills_summary.is_empty() {
-            parts.push(format!(
+            parts.push(("skills list".into(), format!(
                 "# Skills\n\n\
                  The following skills extend your capabilities. \
                  To use a skill, read its SKILL.md file using the `read_file` tool.\n\
                  Skills with available=\"false\" need dependencies installed first.\n\n\
                  {skills_summary}"
-            ));
+            )));
         }
 
-        parts.join("\n\n---\n\n")
+        parts
     }
 
     /// Core identity block.

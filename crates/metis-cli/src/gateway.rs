@@ -27,7 +27,7 @@ use metis_providers::http_provider::create_provider;
 
 use crate::helpers;
 
-fn gateway_pid_path() -> PathBuf {
+pub(crate) fn gateway_pid_path() -> PathBuf {
     metis_core::utils::get_data_path().join("gateway.pid")
 }
 
@@ -48,7 +48,7 @@ fn remove_gateway_pid() {
 }
 
 /// Stop an existing gateway process if a PID file is present.
-fn stop_existing_gateway_process() -> Result<bool> {
+pub(crate) fn stop_existing_gateway_process() -> Result<bool> {
     let pid_path = gateway_pid_path();
     if !pid_path.exists() {
         return Ok(false);
@@ -131,12 +131,6 @@ pub async fn restart() -> Result<()> {
 /// Approved, and this loop notices and puts it on the bus. Polling (rather
 /// than watching) keeps it simple and survives either side restarting.
 
-/// Wrap a scheduled job's prompt with the delivery contract.
-///
-/// The scheduler sends the agent's FINAL REPLY to the user verbatim. Without
-/// saying so, the model narrates instead — a real run ended with the user
-/// receiving "Done! Sent 5 headlines to Telegram." while the headlines
-/// themselves went nowhere.
 /// Cron jobs whose last run failed, for the heartbeat - one entry per failed
 /// run, so the same failure is looked at once, not every half hour.
 fn failed_cron_jobs_source() -> metis_core::heartbeat::AttentionFn {
@@ -175,15 +169,6 @@ fn failed_cron_jobs(path: &std::path::Path) -> Vec<(String, String)> {
         .collect()
 }
 
-fn cron_delivery_prompt(message: &str) -> String {
-    format!(
-        "{message}\n\n[Metis scheduler note — not from the user: your final reply is \
-         delivered to the user's chat EXACTLY as you write it. Write ONLY the content \
-         itself. Do not send it with the message tool, do not describe what you did, do \
-         not announce that something was sent, and do not add a greeting about this being \
-         a scheduled task.]"
-    )
-}
 
 async fn run_approval_sender(bus: Arc<MessageBus>) {
     use metis_core::approvals::{self, ApprovalStatus};
@@ -330,39 +315,17 @@ pub async fn run() -> Result<()> {
     let cron_service = Arc::new(CronService::new(bus.clone(), None));
     {
         let agent = agent_loop.clone();
+        let cron_workspace = workspace.clone();
         cron_service
             .set_on_job(Arc::new(move |job: metis_cron::CronJob| {
                 let agent = agent.clone();
+                let workspace = cron_workspace.clone();
                 Box::pin(async move {
-                    // Date-scoped session: a recurring job that reuses one
-                    // session forever accumulates its own past answers, and
-                    // the model starts replying "I already did this" to a
-                    // prompt it genuinely has answered — yesterday. Each day
-                    // starts clean.
-                    let session_id =
-                        format!("{}-{}", job.id, chrono::Utc::now().format("%Y%m%d"));
-
-                    let response = if job.payload.deliver {
-                        let to = job.payload.to.clone().unwrap_or_default();
-                        let channel = job
-                            .payload
-                            .channel
-                            .clone()
-                            .unwrap_or_else(|| "telegram".to_string());
-                        let prompt = cron_delivery_prompt(&job.payload.message);
-                        agent
-                            .process_direct_session_with_reply(
-                                "cron", &session_id, &prompt, &channel, &to,
-                            )
-                            .await
-                    } else {
-                        agent
-                            .process_direct_session("cron", &session_id, &job.payload.message)
-                            .await
-                    }
-                    .unwrap_or_else(|e| format!("Error: {e}"));
-
-                    Ok(response)
+                    // Agent jobs: fresh history and a step cap. Command jobs:
+                    // no model, or one call without tools. An error marks the
+                    // run failed - it used to be sent as a cheerful "Error: .."
+                    // reply with the job recorded as OK.
+                    crate::cron_runner::run_job(&agent, &job, &workspace).await
                 })
             }))
             .await;

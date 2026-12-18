@@ -463,3 +463,65 @@ mod digest_tests {
         assert!(!d.contains("from the day before"), "{d}");
     }
 }
+
+/// What every model call starts with, part by part, with sizes.
+///
+/// The system prompt and the tool definitions are sent again on every single
+/// call of every turn, so their size multiplies by the number of steps. This
+/// builds them exactly the way the agent does, from the live workspace.
+pub fn context(show: Option<String>) -> Result<()> {
+    let config = load_config(None);
+    let agent = crate::agent_builder::build_agent_loop(&config)?;
+    let parts = agent.context().system_prompt_parts();
+    let tools: Vec<(String, usize)> = agent
+        .tools()
+        .get_definitions()
+        .iter()
+        .map(|d| (d.function.name.clone(), serde_json::to_string(d).map(|s| s.len()).unwrap_or(0)))
+        .collect();
+
+    if let Some(what) = show {
+        let what = what.to_lowercase();
+        for (label, text) in &parts {
+            if label.to_lowercase().contains(&what) {
+                println!("{text}");
+                return Ok(());
+            }
+        }
+        if what.starts_with("tool") {
+            for d in agent.tools().get_definitions() {
+                println!("{}", serde_json::to_string_pretty(&d)?);
+            }
+            return Ok(());
+        }
+        anyhow::bail!("no part matches `{what}` - run `metis context` to see the part names");
+    }
+
+    // ~4 characters per token for English text and JSON; a guide, not a bill.
+    let tok = |chars: usize| (chars + 3) / 4;
+    println!();
+    println!("  {}", "Sent with EVERY model call".bold());
+    println!("  {:<44} {:>9} {:>9}", "part", "chars", "~tokens");
+    let mut total = 0;
+    for (label, text) in &parts {
+        let n = text.chars().count();
+        total += n;
+        println!("  {:<44} {:>9} {:>9}", label, n, tok(n));
+    }
+    let tools_total: usize = tools.iter().map(|(_, n)| n).sum();
+    total += tools_total;
+    println!("  {:<44} {:>9} {:>9}", format!("tool definitions ({} tools)", tools.len()), tools_total, tok(tools_total));
+    println!("  {:<44} {:>9} {:>9}", "TOTAL".bold(), total, tok(total));
+    println!();
+    println!("  Largest tool definitions:");
+    let mut sorted = tools.clone();
+    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    for (name, n) in sorted.iter().take(12) {
+        println!("    {:<30} {:>7} chars  ~{} tokens", name, n, tok(*n));
+    }
+    println!();
+    println!("  Not counted: recalled memories (added per message), the conversation so far, and");
+    println!("  tool results - all of which are also resent on every later call of the turn.");
+    println!("  Show one part in full: metis context --show <part>   (e.g. --show skills, --show tools)");
+    Ok(())
+}

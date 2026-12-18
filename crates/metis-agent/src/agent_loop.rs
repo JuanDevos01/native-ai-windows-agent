@@ -517,6 +517,8 @@ pub fn strip_reasoning_tags(text: &str) -> String {
 const META_MAX_STEPS: &str = "max_steps";
 /// Message metadata: run without the session's earlier history.
 const META_FRESH_HISTORY: &str = "fresh_history";
+/// Message metadata: offer the model no tools (it writes from what it was given).
+const META_NO_TOOLS: &str = "no_tools";
 
 /// Output limit for the rest of a turn after the model was cut off mid-reasoning.
 const REASONING_CUTOFF_MAX_TOKENS: u32 = 32_768;
@@ -4249,7 +4251,10 @@ Write-Host "CONFIG_UPDATED=$cfgPath"
                 messages.push(Message::user(WRAPUP_INSTRUCTION));
                 wrapup_injected = true;
             }
-            let tools_for_call = if !supports_tools || (is_last_iteration && wrapup_injected) {
+            let tools_for_call = if !supports_tools
+                || (is_last_iteration && wrapup_injected)
+                || msg.metadata.contains_key(META_NO_TOOLS)
+            {
                 None
             } else {
                 Some(tool_defs.as_slice())
@@ -5329,6 +5334,37 @@ Call the tool now to actually do it (or, if this was only a question, just answe
             .insert("reply_chat_id".to_string(), reply_chat_id.to_string());
         let response = self.process_message(&msg).await?;
         Ok(response.content)
+    }
+
+    /// A scheduled (cron) run: no earlier conversation as history, at most
+    /// `max_steps` model calls, and - with `allow_tools` false - no tools at
+    /// all, for a job whose input was already gathered by a command.
+    /// `reply_to` (channel, chat id) is where the result will be delivered.
+    pub async fn process_scheduled(
+        &self,
+        chat_id: &str,
+        text: &str,
+        max_steps: usize,
+        allow_tools: bool,
+        reply_to: Option<(&str, &str)>,
+    ) -> Result<String> {
+        let mut msg = InboundMessage::new("cron", "scheduler", chat_id, text);
+        msg.metadata.insert(META_MAX_STEPS.to_string(), max_steps.max(1).to_string());
+        msg.metadata.insert(META_FRESH_HISTORY.to_string(), "1".to_string());
+        if !allow_tools {
+            msg.metadata.insert(META_NO_TOOLS.to_string(), "1".to_string());
+        }
+        if let Some((channel, to)) = reply_to {
+            msg.metadata.insert("reply_channel".to_string(), channel.to_string());
+            msg.metadata.insert("reply_chat_id".to_string(), to.to_string());
+        }
+        let response = self.process_message(&msg).await?;
+        Ok(response.content)
+    }
+
+    /// The prompt builder, for inspecting what every model call carries.
+    pub fn context(&self) -> &ContextBuilder {
+        &self.context
     }
 
     /// Get a reference to the tool registry (for testing/extension).
@@ -6945,6 +6981,37 @@ Write-Output "hello"
             .unwrap();
         let used = 20 - provider.responses.lock().unwrap().len();
         assert_eq!(used, 3, "made {used} model calls with a cap of 3");
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_summary_is_one_call_with_no_tools() {
+        // The news job's input is fetched by a command; the model only writes.
+        // It must get no tools (so it can't go browsing) and exactly one call.
+        let provider = Arc::new(MockProvider::new(vec![
+            LlmResponse { content: Some("Briefing: ...".into()), ..Default::default() },
+            LlmResponse { content: Some("should never be asked".into()), ..Default::default() },
+        ]));
+        let agent = create_test_loop(provider.clone());
+        let reply = agent
+            .process_scheduled("news-20261217", "Summarize:\n- headline", 1, false, None)
+            .await
+            .unwrap();
+        assert!(reply.contains("Briefing"), "{reply}");
+        assert_eq!(*provider.last_had_tools.lock().unwrap(), Some(false));
+        assert_eq!(provider.responses.lock().unwrap().len(), 1, "more than one model call");
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_agent_run_stops_at_its_step_cap() {
+        let tool_call = ToolCall::new("call_loop", "list_dir", r#"{"path": "/tmp"}"#);
+        let responses: Vec<LlmResponse> = (0..20)
+            .map(|_| LlmResponse { tool_calls: vec![tool_call.clone()], ..Default::default() })
+            .collect();
+        let provider = Arc::new(MockProvider::new(responses));
+        let agent = create_test_loop(provider.clone());
+        agent.process_scheduled("job-1", "do the thing", 4, true, None).await.unwrap();
+        let used = 20 - provider.responses.lock().unwrap().len();
+        assert_eq!(used, 4, "made {used} model calls with a cap of 4");
     }
 
     #[test]

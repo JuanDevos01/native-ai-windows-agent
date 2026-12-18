@@ -90,7 +90,7 @@ impl Default for CronSchedule {
 // ─────────────────────────────────────────────
 
 /// What a cron job does when it fires.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CronPayload {
     /// Prompt text sent to the agent.
@@ -105,17 +105,19 @@ pub struct CronPayload {
     /// Recipient identifier within the channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-}
-
-impl Default for CronPayload {
-    fn default() -> Self {
-        Self {
-            message: String::new(),
-            deliver: false,
-            channel: None,
-            to: None,
-        }
-    }
+    /// A shell command Metis runs itself, with no model involved. With an
+    /// empty `message` that is the whole job (zero tokens). With a `message`,
+    /// the command's output is handed to the model in ONE call, without
+    /// tools, to write the result (e.g. fetch headlines, then summarize).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Seconds the command may run before it is stopped (default 600).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// Most model calls one run may make (default: the scheduler's cap).
+    /// Every call resends everything gathered so far, so this bounds cost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_steps: Option<usize>,
 }
 
 // ─────────────────────────────────────────────
@@ -492,6 +494,7 @@ mod tests {
                 deliver: true,
                 channel: Some("telegram".into()),
                 to: Some("12345".into()),
+                ..Default::default()
             },
         );
         store.add(job);

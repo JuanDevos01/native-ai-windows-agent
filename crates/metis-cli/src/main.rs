@@ -9,6 +9,7 @@
 //! - `Metis status` — show configuration and provider status
 //! - `Metis serve` — local HTTP API for the agent (Axum; loopback by default)
 //! - `Metis desktop` — native GUI mission control + chat
+//! - `Metis watchdog` / `Metis update` — keep the gateway running; swap in a new build safely
 
 mod agent_builder;
 mod approval_handlers;
@@ -24,6 +25,8 @@ mod inspect_cmd;
 mod model_cmd;
 mod serve;
 mod desktop;
+mod watchdog;
+mod cron_runner;
 
 use clap::{Parser, Subcommand};
 use tracing::info;
@@ -93,6 +96,27 @@ enum Commands {
         restart: bool,
     },
 
+    /// Keep the gateway running: start at logon, restart when it stops
+    Watchdog {
+        #[command(subcommand)]
+        action: watchdog::WatchdogCommands,
+    },
+
+    /// Put a new build in place: stop the gateway, swap the exe, check it
+    /// stays up, and go back to the previous build if it doesn't
+    Update {
+        /// The new metis executable (default: the one running this command,
+        /// e.g. `target\release\metis.exe update`)
+        #[arg(long)]
+        from: Option<std::path::PathBuf>,
+        /// Put the build from before the last update back
+        #[arg(long, default_value_t = false)]
+        rollback: bool,
+        /// How long the new gateway must stay up to count as working
+        #[arg(long, default_value_t = 20)]
+        verify_secs: u64,
+    },
+
     /// Manage scheduled tasks
     Cron {
         #[command(subcommand)]
@@ -150,6 +174,14 @@ enum Commands {
         /// Local date as YYYY-MM-DD (default: yesterday)
         #[arg(long)]
         date: Option<String>,
+    },
+
+    /// What every model call carries (system prompt parts, tool
+    /// definitions) with their sizes
+    Context {
+        /// Print one part in full, e.g. `skills`, `memory`, `AGENTS.md`, `tools`
+        #[arg(long)]
+        show: Option<String>,
     },
 
     /// Open the native desktop GUI (mission control + chat)
@@ -223,6 +255,10 @@ async fn run_async(cli: Cli) -> Result<()> {
                 gateway::run().await
             }
         }
+        Commands::Watchdog { action } => watchdog::dispatch(action).await,
+        Commands::Update { from, rollback, verify_secs } => {
+            watchdog::update(from, rollback, verify_secs).await
+        }
         Commands::Cron { action } => {
             init_logging(false);
             cron_cmd::dispatch(action).await
@@ -241,6 +277,7 @@ async fn run_async(cli: Cli) -> Result<()> {
         Commands::Agents => inspect_cmd::agents(),
         Commands::Events { session, turns } => inspect_cmd::events(session, turns),
         Commands::Digest { date } => inspect_cmd::digest(date),
+        Commands::Context { show } => inspect_cmd::context(show),
         Commands::Desktop { .. } => unreachable!("desktop is handled in sync main()"),
     }
 }

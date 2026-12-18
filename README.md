@@ -171,6 +171,43 @@ Metis cron add --name daily-reflection --cron "0 0 12 * * *" \
   --deliver --channel telegram --to <chat_id>
 ```
 
+## 🐕 Watchdog & Safe Updates (Windows)
+
+Keeps the gateway up without a terminal window open:
+
+```powershell
+targetelease\metis.exe watchdog install   # once: copies the build to ~/.metis/bin, starts at every logon, starts now
+targetelease\metis.exe update             # after each build: stop -> swap -> check -> start
+```
+
+- **Starts at logon** through Task Scheduler (task "Metis Watchdog", hidden, no time limit, also on battery).
+- **Restarts the gateway** when it stops: 5 s, then 10 s, 20 s ... up to 5 minutes if it keeps crashing. A gateway you started yourself is left alone; the watchdog takes over when it stops and never runs a second one.
+- **Updates safely**: the gateway runs from `~/.metis/bin/metis.exe`, so `cargo build` never hits a locked exe. `metis update` checks the new build (`--version`), stops the gateway, swaps the file, and waits 20 s for the gateway to stay up. If it doesn't, the previous build goes back automatically and the end of `logs/gateway.log` is shown.
+- **Logs**: `~/.metis/logs/watchdog.log` (every start, stop and restart, with the reason) and `~/.metis/logs/gateway.log`. `metis watchdog status` shows both states and the recent log.
+
+The watchdog loop and `metis update` work on any OS; on Linux/macOS have systemd or launchd run `metis watchdog run` at login.
+
+## ⏱️ Scheduled Jobs That Don't Burn Tokens
+
+Every model call resends everything gathered so far, so cost grows fast with each step: a browser-based news briefing once took 11 calls and 363k tokens. Scheduled jobs are therefore bounded:
+
+| Job | What runs | Cost |
+|---|---|---|
+| `--command "..."` only | Metis runs the command itself; output and exit code are the result | **0 tokens** |
+| `--command "..." --message "..."` | Metis runs the command, then the model writes from its output in **one call with no tools** | 1 call (the news briefing: ~8k tokens) |
+| `--message "..."` | Agent job: fresh history every run, at most `--max-steps` calls (default 12) | bounded |
+
+A failed command (non-zero exit, timeout) marks the run as failed, and a job that delivers to a chat sends a failure notice instead of going quiet. The bundled `news-briefing` skill has an RSS fetcher for exactly this:
+
+```bash
+Metis cron add --name news-daily --cron "0 0 11 * * *" \
+  --command "python \"skills/news-briefing/fetch_news.py\"" \
+  --message "Write a concise morning briefing: top 3-5 stories, with sources." \
+  --deliver --channel telegram --to <chat_id>
+```
+
+`Metis context` shows what every model call carries and how big each part is.
+
 ## 🖥️ Local Models (vLLM)
 
 Run Metis with your own local LLMs using vLLM or any OpenAI-compatible server.
@@ -631,14 +668,18 @@ See [SECURITY.md](SECURITY.md) for comprehensive security guidance.
 | `Metis agents` | List agents, their models, and whether each is reachable |
 | `Metis events [session] [--turns N]` | What really happened in a session (omit to list sessions) |
 | `Metis digest [--date YYYY-MM-DD]` | Short factual account of one day (default: yesterday) |
+| `Metis context [--show <part>]` | What every model call carries (system prompt parts, tools) with sizes |
 | `Metis heartbeat [--force]` | Run one heartbeat check-in now |
+| `Metis watchdog install` | Start the gateway at every logon and restart it if it stops (Windows) |
+| `Metis watchdog status\|stop\|start\|uninstall` | Check or control the watchdog |
+| `Metis update [--rollback]` | Swap in a new build: stop, replace, check it stays up, roll back if not |
 | `Metis serve` | Local HTTP API for the agent (Axum; see [HTTP-SERVER.md](HTTP-SERVER.md)) |
 | `Metis status` | Show config & provider status |
 | `Metis model [provider/model]` | Show or change the agent model (no re-onboard) |
 | `Metis channels status` | Show channel status |
 | `Metis channels login` | Link WhatsApp (scan QR) |
 | `Metis cron list` | List scheduled jobs |
-| `Metis cron add` | Add a scheduled job |
+| `Metis cron add` | Add a scheduled job (`--command` runs it without a model; `--max-steps` caps an agent job) |
 | `Metis cron remove <id>` | Remove a job |
 | `Metis cron enable <id>` | Enable/disable a job |
 | `Metis cron run <id>` | Manually trigger a job |
