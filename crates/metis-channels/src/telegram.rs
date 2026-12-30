@@ -459,7 +459,9 @@ impl Channel for TelegramChannel {
 
         loop {
             tokio::select! {
-                updates = bot.get_updates().offset(offset).timeout(30).send() => {
+                // Long-poll for less than teloxide's 17 s HTTP timeout; at 30 s every
+                // quiet poll ended as a "network error" plus a 5 s reconnect wait.
+                updates = bot.get_updates().offset(offset).timeout(10).send() => {
                     match updates {
                         Ok(updates) => {
                             consecutive_errors = 0;

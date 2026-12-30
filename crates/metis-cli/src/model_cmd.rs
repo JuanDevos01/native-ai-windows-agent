@@ -83,7 +83,7 @@ pub fn set_model(model: &str) -> Result<()> {
         );
         println!(
             "  {}",
-            "  Add the API key with `metis onboard`, or use a local model (ollama/..., lmstudio/...)."
+            "  Add the API key with `metis onboard`, or use a local model (ollama/..., lmstudio/..., llamacpp/..., jan/...)."
                 .dimmed()
         );
     }
@@ -99,11 +99,13 @@ fn print_usage() {
     println!();
     println!("  Change with: {}", "metis model <provider/model>".bold());
     println!("  Examples:");
-    println!("    metis model anthropic/claude-sonnet-4-20250514");
-    println!("    metis model openai/gpt-4o");
-    println!("    metis model ollama/llama3.1                  (local, no key)");
-    println!("    metis model lmstudio/qwen2.5-7b-instruct     (local, no key)");
-    println!("    metis model moonshot/kimi-k2-0905-preview");
+    println!("    metis model anthropic/claude-sonnet-5-5");
+    println!("    metis model deepseek/deepseek-v4-flash");
+    println!("    metis model minimax/MiniMax-M3");
+    println!("    metis model ollama/qwen3                     (local, no key)");
+    println!("    metis model lmstudio/qwen3-8b                (local, no key)");
+    println!("    metis model llamacpp/default                 (local llama-server, no key)");
+    println!("  Or run `metis onboard` to pick from the models your key can actually use.");
     println!();
     println!(
         "  Providers: {}",

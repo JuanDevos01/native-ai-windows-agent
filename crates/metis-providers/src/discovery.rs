@@ -110,6 +110,34 @@ async fn list_openai_compatible(
         .collect())
 }
 
+/// List Anthropic models: same `data[].id` shape as OpenAI, but the key goes
+/// in `x-api-key` and the base has no `/v1`.
+async fn list_anthropic(
+    client: &reqwest::Client,
+    base: &str,
+    api_key: &str,
+) -> Result<Vec<String>, String> {
+    let url = format!("{}/v1/models?limit=100", base.trim_end_matches('/').trim_end_matches("/v1"));
+    let resp = client
+        .get(&url)
+        .header("x-api-key", api_key)
+        .header("anthropic-version", "2023-06-01")
+        .send()
+        .await
+        .map_err(|e| format!("{url}: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("{url}: HTTP {}", resp.status()));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("{url}: {e}"))?;
+    let items = json["data"]
+        .as_array()
+        .ok_or_else(|| format!("{url}: response has no `data` array"))?;
+    Ok(items
+        .iter()
+        .filter_map(|m| m["id"].as_str().map(str::to_string))
+        .collect())
+}
+
 /// List Ollama models via `/api/tags`, which also reports tool support.
 async fn list_ollama(
     client: &reqwest::Client,
@@ -181,6 +209,10 @@ pub async fn discover_models(
         tasks.spawn(async move {
             let result: Result<Vec<(String, Option<bool>)>, String> = if spec.name == "ollama" {
                 list_ollama(&client, &base).await
+            } else if spec.name == "anthropic" {
+                list_anthropic(&client, &base, &key)
+                    .await
+                    .map(|ids| ids.into_iter().map(|id| (id, None)).collect())
             } else {
                 list_openai_compatible(&client, &base, &key)
                     .await

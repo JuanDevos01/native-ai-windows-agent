@@ -111,7 +111,7 @@ Metis onboard
   },
   "agents": {
     "defaults": {
-      "model": "anthropic/claude-sonnet-4-20250514"
+      "model": "anthropic/claude-sonnet-5-5"
     }
   }
 }
@@ -610,11 +610,15 @@ Config file: `~/.metis/config.json`
 | `minimax` | LLM (MiniMax direct) | [platform.minimax.io](https://platform.minimax.io) |
 | `aihubmix` | LLM (API gateway) | [aihubmix.com](https://aihubmix.com) |
 | `dashscope` | LLM (Qwen) | [dashscope.console.aliyun.com](https://dashscope.console.aliyun.com) |
-| `moonshot` | LLM (Moonshot/Kimi) | [platform.moonshot.cn](https://platform.moonshot.cn) |
-| `zhipu` | LLM (Zhipu GLM) | [open.bigmodel.cn](https://open.bigmodel.cn) |
-| `vllm` | LLM (local, any OpenAI-compatible server) | — |
+| `moonshot` | LLM (Kimi; China: set `apiBase` to `https://api.moonshot.cn/v1`) | [platform.moonshot.ai](https://platform.moonshot.ai) |
+| `zhipu` | LLM (Z.ai GLM; Coding Plan: `apiBase` `https://api.z.ai/api/coding/paas/v4`) | [z.ai](https://z.ai) |
+| `vllm` | LLM (local, any OpenAI-compatible server; defaults to `http://localhost:8000/v1`) | — |
 | `ollama` | LLM (**local, no API key**; defaults to `http://localhost:11434/v1`) | — |
 | `lmstudio` | LLM (**local, no API key**; defaults to `http://localhost:1234/v1`) | — |
+| `llamacpp` | LLM (**local, no API key**; `llama-server --jinja`, defaults to `http://localhost:8080/v1`) | — |
+| `jan` | LLM (**local, no API key**; defaults to `http://localhost:1337/v1`) | — |
+
+Model names change often, so `metis onboard` asks the provider for the models your key can use and lets you pick one. Model ids are written `provider/model` (e.g. `deepseek/deepseek-v4-flash`); Metis sends just the model part to the provider.
 
 > [!TIP]
 > **Groq** provides free voice transcription via Whisper. If configured, Telegram voice messages will be automatically transcribed.
@@ -628,7 +632,7 @@ All env vars use `METIS_` prefix with `__` as section delimiter:
 
 ```bash
 export metis_providers__ANTHROPIC__API_KEY=sk-ant-xxx
-export metis_agentS__DEFAULTS__MODEL=anthropic/claude-sonnet-4-20250514
+export metis_agentS__DEFAULTS__MODEL=anthropic/claude-sonnet-5-5
 export METIS_GATEWAY__PORT=9090
 ```
 

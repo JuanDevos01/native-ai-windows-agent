@@ -80,7 +80,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["openrouter"],
         env_key: "OPENROUTER_API_KEY",
         display_name: "OpenRouter",
-        prefix: Some("openrouter"),
+        prefix: None,
         skip_prefixes: &[],
         is_gateway: true,
         is_local: false,
@@ -96,7 +96,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["aihubmix"],
         env_key: "OPENAI_API_KEY",
         display_name: "AiHubMix",
-        prefix: Some("openai"),
+        prefix: None,
         skip_prefixes: &[],
         is_gateway: true,
         is_local: false,
@@ -118,7 +118,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://api.anthropic.com"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -134,7 +134,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://api.openai.com/v1"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -144,13 +144,13 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["deepseek"],
         env_key: "DEEPSEEK_API_KEY",
         display_name: "DeepSeek",
-        prefix: Some("deepseek"),
+        prefix: None,
         skip_prefixes: &["deepseek/"],
         is_gateway: false,
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://api.deepseek.com/v1"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -160,13 +160,13 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["gemini"],
         env_key: "GEMINI_API_KEY",
         display_name: "Gemini",
-        prefix: Some("gemini"),
+        prefix: None,
         skip_prefixes: &["gemini/"],
         is_gateway: false,
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://generativelanguage.googleapis.com/v1beta/openai"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -176,13 +176,13 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["zhipu", "glm", "zai"],
         env_key: "ZAI_API_KEY",
         display_name: "ZhiPu",
-        prefix: Some("zai"),
+        prefix: None,
         skip_prefixes: &["zhipu/", "zai/", "openrouter/", "hosted_vllm/"],
         is_gateway: false,
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://api.z.ai/api/paas/v4"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -192,13 +192,13 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["qwen", "dashscope"],
         env_key: "DASHSCOPE_API_KEY",
         display_name: "DashScope",
-        prefix: Some("dashscope"),
+        prefix: None,
         skip_prefixes: &["dashscope/", "openrouter/"],
         is_gateway: false,
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -208,7 +208,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["moonshot", "kimi"],
         env_key: "MOONSHOT_API_KEY",
         display_name: "Moonshot",
-        prefix: Some("moonshot"),
+        prefix: None,
         skip_prefixes: &["moonshot/", "openrouter/"],
         is_gateway: false,
         is_local: false,
@@ -228,7 +228,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["minimax"],
         env_key: "MINIMAX_API_KEY",
         display_name: "MiniMax",
-        prefix: Some("minimax"),
+        prefix: None,
         skip_prefixes: &["minimax/", "openrouter/"],
         is_gateway: false,
         is_local: false,
@@ -244,13 +244,13 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         keywords: &["vllm"],
         env_key: "HOSTED_VLLM_API_KEY",
         display_name: "vLLM",
-        prefix: Some("hosted_vllm"),
+        prefix: None,
         skip_prefixes: &[],
         is_gateway: false,
         is_local: true,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("http://localhost:8000/v1"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -288,19 +288,51 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         strip_model_prefix: false,
         model_overrides: &[],
     },
+    // 12d. llama.cpp — `llama-server`, OpenAI-compatible (no API key required)
+    ProviderSpec {
+        name: "llamacpp",
+        keywords: &["llamacpp", "llama.cpp", "llama-cpp"],
+        env_key: "LLAMACPP_API_KEY",
+        display_name: "llama.cpp",
+        prefix: None,
+        skip_prefixes: &[],
+        is_gateway: false,
+        is_local: true,
+        detect_by_key_prefix: None,
+        detect_by_base_keyword: None,
+        default_api_base: Some("http://localhost:8080/v1"),
+        strip_model_prefix: false,
+        model_overrides: &[],
+    },
+    // 12e. Jan — desktop app with a local OpenAI-compatible server
+    ProviderSpec {
+        name: "jan",
+        keywords: &["jan/"],
+        env_key: "JAN_API_KEY",
+        display_name: "Jan",
+        prefix: None,
+        skip_prefixes: &[],
+        is_gateway: false,
+        is_local: true,
+        detect_by_key_prefix: None,
+        detect_by_base_keyword: Some("1337"),
+        default_api_base: Some("http://localhost:1337/v1"),
+        strip_model_prefix: false,
+        model_overrides: &[],
+    },
     // 12. Groq
     ProviderSpec {
         name: "groq",
         keywords: &["groq"],
         env_key: "GROQ_API_KEY",
         display_name: "Groq",
-        prefix: Some("groq"),
+        prefix: None,
         skip_prefixes: &["groq/"],
         is_gateway: false,
         is_local: false,
         detect_by_key_prefix: None,
         detect_by_base_keyword: None,
-        default_api_base: None,
+        default_api_base: Some("https://api.groq.com/openai/v1"),
         strip_model_prefix: false,
         model_overrides: &[],
     },
@@ -578,9 +610,10 @@ mod tests {
         // (which would reject the id "openrouter/anthropic/claude-3").
         let spec = find_by_model("openrouter/anthropic/claude-3").unwrap();
         assert_eq!(spec.name, "openrouter");
+        // OpenRouter wants `vendor/model` on the wire, without its own name.
         assert_eq!(
             resolve_model_name("openrouter/anthropic/claude-3", spec),
-            "openrouter/anthropic/claude-3"
+            "anthropic/claude-3"
         );
 
         // Without the prefix, keyword matching still skips gateways.
@@ -629,15 +662,15 @@ mod tests {
     #[test]
     fn test_resolve_model_basic_prefix() {
         let spec = find_by_name("deepseek").unwrap();
-        // "deepseek-chat" → "deepseek/deepseek-chat"
-        assert_eq!(resolve_model_name("deepseek-chat", spec), "deepseek/deepseek-chat");
+        // Direct APIs take the bare model id.
+        assert_eq!(resolve_model_name("deepseek-chat", spec), "deepseek-chat");
     }
 
     #[test]
     fn test_resolve_model_skip_prefix() {
         let spec = find_by_name("deepseek").unwrap();
-        // Already has "deepseek/" → don't re-prefix
-        assert_eq!(resolve_model_name("deepseek/deepseek-chat", spec), "deepseek/deepseek-chat");
+        // The "deepseek/" routing token is stripped before the request.
+        assert_eq!(resolve_model_name("deepseek/deepseek-chat", spec), "deepseek-chat");
     }
 
     #[test]
@@ -650,16 +683,15 @@ mod tests {
     #[test]
     fn test_resolve_model_strip_and_reprefix() {
         let spec = find_by_name("aihubmix").unwrap();
-        // AiHubMix strips prefix, then adds "openai/"
-        // "anthropic/claude-3" → strip → "claude-3" → "openai/claude-3"
-        assert_eq!(resolve_model_name("anthropic/claude-3", spec), "openai/claude-3");
+        // AiHubMix wants the bare model name: "anthropic/claude-3" → "claude-3"
+        assert_eq!(resolve_model_name("anthropic/claude-3", spec), "claude-3");
     }
 
     #[test]
     fn test_resolve_model_strip_no_slash() {
         let spec = find_by_name("aihubmix").unwrap();
-        // No slash to strip → just prefix
-        assert_eq!(resolve_model_name("gpt-4o", spec), "openai/gpt-4o");
+        // No slash to strip → unchanged
+        assert_eq!(resolve_model_name("gpt-4o", spec), "gpt-4o");
     }
 
     #[test]
@@ -672,12 +704,11 @@ mod tests {
         let or = find_by_name("openrouter").unwrap();
         assert_eq!(
             resolve_model_name("OpenRouter/meta-llama/llama-3", or),
-            "openrouter/meta-llama/llama-3"
+            "meta-llama/llama-3"
         );
-        // Prefix-style providers are unchanged by the strip.
         let ds = find_by_name("deepseek").unwrap();
-        assert_eq!(resolve_model_name("deepseek/deepseek-chat", ds), "deepseek/deepseek-chat");
-        assert_eq!(resolve_model_name("deepseek-chat", ds), "deepseek/deepseek-chat");
+        assert_eq!(resolve_model_name("deepseek/deepseek-chat", ds), "deepseek-chat");
+        assert_eq!(resolve_model_name("deepseek-chat", ds), "deepseek-chat");
     }
 
     // ── qualified_model_id ──
@@ -730,7 +761,7 @@ mod tests {
         // keyword would otherwise win), and go on the wire in OpenRouter form.
         let spec = find_by_model("openrouter/gpt-4o").unwrap();
         assert_eq!(spec.name, "openrouter");
-        assert_eq!(resolve_model_name("openrouter/gpt-4o", spec), "openrouter/gpt-4o");
+        assert_eq!(resolve_model_name("openrouter/gpt-4o", spec), "gpt-4o");
         // Gateways remain fallback-only for un-prefixed ids.
         assert_eq!(find_by_model("gpt-4o").unwrap().name, "openai");
     }
@@ -821,7 +852,7 @@ mod tests {
 
     #[test]
     fn test_provider_count() {
-        assert_eq!(PROVIDERS.len(), 14);
+        assert_eq!(PROVIDERS.len(), 16);
     }
 
     #[test]
@@ -873,5 +904,27 @@ mod tests {
     fn test_find_by_model_kimi_k2() {
         let spec = find_by_model("moonshot/kimi-k2-0905-preview").unwrap();
         assert_eq!(spec.name, "moonshot");
+    }
+
+    #[test]
+    fn direct_cloud_providers_have_their_own_endpoint() {
+        // Without one, requests fell through to api.openai.com.
+        for name in ["anthropic", "openai", "deepseek", "gemini", "zhipu", "dashscope", "moonshot", "minimax", "groq"] {
+            let spec = find_by_name(name).unwrap();
+            assert!(spec.default_api_base.is_some(), "{name} has no API base");
+            assert_eq!(resolve_model_name(&format!("{name}/some-model"), spec), "some-model", "{name}");
+        }
+    }
+
+    #[test]
+    fn test_llamacpp_and_jan_are_local() {
+        for (id, name) in [("llamacpp/qwen3-8b", "llamacpp"), ("jan/llama3.2-3b-instruct", "jan")] {
+            let spec = find_by_model(id).unwrap();
+            assert_eq!(spec.name, name);
+            assert!(spec.is_local);
+            let mut providers = HashMap::new();
+            providers.insert(name.to_string(), ProviderConfig::default());
+            assert_eq!(match_provider(id, &providers).unwrap().1.name, name);
+        }
     }
 }

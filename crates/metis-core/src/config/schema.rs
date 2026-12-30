@@ -316,7 +316,7 @@ impl Default for AgentDefaults {
     fn default() -> Self {
         Self {
             workspace: "~/.metis/workspace".to_string(),
-            model: "anthropic/claude-sonnet-4-20250514".to_string(),
+            model: "anthropic/claude-sonnet-5-5".to_string(),
             subagent_model: String::new(),
             max_tokens: 8192,
             temperature: 0.7,
@@ -396,6 +396,13 @@ pub struct ProvidersConfig {
     /// defaults to http://localhost:1234/v1.
     #[serde(default)]
     pub lmstudio: ProviderConfig,
+    /// Local llama.cpp `llama-server` (OpenAI-compatible). No API key required;
+    /// defaults to http://localhost:8080/v1.
+    #[serde(default)]
+    pub llamacpp: ProviderConfig,
+    /// Local Jan server (OpenAI-compatible). Defaults to http://localhost:1337/v1.
+    #[serde(default)]
+    pub jan: ProviderConfig,
 }
 
 impl ProvidersConfig {
@@ -416,6 +423,8 @@ impl ProvidersConfig {
             "aihubmix" => Some(&self.aihubmix),
             "ollama" => Some(&self.ollama),
             "lmstudio" => Some(&self.lmstudio),
+            "llamacpp" => Some(&self.llamacpp),
+            "jan" => Some(&self.jan),
             _ => None,
         }
     }
@@ -438,6 +447,8 @@ impl ProvidersConfig {
             ("aihubmix", &self.aihubmix),
             ("ollama", &self.ollama),
             ("lmstudio", &self.lmstudio),
+            ("llamacpp", &self.llamacpp),
+            ("jan", &self.jan),
         ];
         for (name, config) in entries {
             map.insert(name.to_string(), (*config).clone());
@@ -1220,7 +1231,7 @@ mod tests {
     #[test]
     fn test_empty_json_gives_defaults() {
         let config: Config = serde_json::from_str("{}").unwrap();
-        assert_eq!(config.agents.defaults.model, "anthropic/claude-sonnet-4-20250514");
+        assert_eq!(config.agents.defaults.model, "anthropic/claude-sonnet-5-5");
         assert_eq!(config.agents.defaults.max_tokens, 8192);
         assert_eq!(config.gateway.port, 18790);
     }

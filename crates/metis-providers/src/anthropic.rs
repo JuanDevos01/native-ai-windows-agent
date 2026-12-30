@@ -293,6 +293,11 @@ impl LlmProvider for AnthropicProvider {
         config: &LlmRequestConfig,
     ) -> LlmResponse {
         let (system, converted) = convert_messages(messages);
+        // `anthropic/claude-…` is a routing id; the API wants the bare name.
+        let model = model
+            .get(.."anthropic/".len())
+            .filter(|p| p.eq_ignore_ascii_case("anthropic/"))
+            .map_or(model, |_| &model["anthropic/".len()..]);
 
         let mut request = json!({
             "model": model,

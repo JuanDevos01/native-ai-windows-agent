@@ -372,8 +372,10 @@ pub fn is_first_run(c: &MetisConfig) -> bool {
     ]
     .iter()
     .any(|k| !k.trim().is_empty());
-    // Ollama is local and needs no key, so a configured Ollama model counts.
-    let local_model = c.agents.defaults.model.to_lowercase().contains("ollama");
+    // Local servers (Ollama, LM Studio, llama.cpp, ...) need no key, so a
+    // configured local model counts.
+    let local_model = metis_providers::registry::find_by_model(&c.agents.defaults.model)
+        .is_some_and(|spec| spec.is_local);
     !any_key && !local_model
 }
 

@@ -389,7 +389,7 @@ mod tests {
         let _env = env_guard();
         let file = write_temp_json("{}");
         let config = load_config_from_path(file.path());
-        assert_eq!(config.agents.defaults.model, "anthropic/claude-sonnet-4-20250514");
+        assert_eq!(config.agents.defaults.model, "anthropic/claude-sonnet-5-5");
     }
 
     #[test]

@@ -33,6 +33,9 @@ fn minimax_openai_model_id(resolved: &str) -> String {
         s
     };
     match rest.to_ascii_lowercase().as_str() {
+        "minimax-m4" => "MiniMax-M4".to_string(),
+        "minimax-m3" => "MiniMax-M3".to_string(),
+        "minimax-m3.1-flash" => "MiniMax-M3.1-Flash".to_string(),
         "minimax-m2" => "MiniMax-M2".to_string(),
         "minimax-m2.7" => "MiniMax-M2.7".to_string(),
         "minimax-m2.7-highspeed" => "MiniMax-M2.7-highspeed".to_string(),
@@ -120,7 +123,7 @@ impl HttpProvider {
         // A short connect timeout keeps a *dead* local server failing fast —
         // the long timeout only applies once the server has accepted the
         // request and is actually working.
-        let is_local_backend = matches!(spec.name, "ollama" | "lmstudio" | "vllm");
+        let is_local_backend = spec.is_local;
         let request_timeout = if is_local_backend { 600 } else { 120 };
         let client = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(5))
@@ -723,7 +726,8 @@ mod tests {
         let spec = find_by_name("deepseek").unwrap();
         let config = make_config("key", None);
         let provider = HttpProvider::new(&config, spec, "deepseek-chat");
-        assert_eq!(provider.resolve_model("deepseek-chat"), "deepseek/deepseek-chat");
+        assert_eq!(provider.resolve_model("deepseek-chat"), "deepseek-chat");
+        assert_eq!(provider.resolve_model("deepseek/deepseek-v4-pro"), "deepseek-v4-pro");
     }
 
     #[test]
@@ -904,7 +908,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/chat/completions"))
             .and(body_partial_json(serde_json::json!({
-                "model": "deepseek/deepseek-chat",
+                "model": "deepseek-chat",
                 "max_tokens": 4096
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({

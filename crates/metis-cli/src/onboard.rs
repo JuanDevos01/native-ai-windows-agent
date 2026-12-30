@@ -342,64 +342,217 @@ Tell Metis about yourself so it can personalize its responses.\n\n\
     )
 }
 
+/// One choice in the onboarding provider menu.
+struct ProviderChoice {
+    /// Registry / config name (`anthropic`, `ollama`, ...).
+    name: &'static str,
+    label: &'static str,
+    /// Pre-selected when the live model list contains it; offered as the
+    /// default to type when the list can't be fetched. Model names change
+    /// often, so the live list is what counts.
+    suggested: &'static str,
+    /// Where to get a key (cloud) or how to start the server (local).
+    hint: &'static str,
+}
+
+const PROVIDER_CHOICES: &[ProviderChoice] = &[
+    ProviderChoice { name: "anthropic", label: "Anthropic - Claude", suggested: "claude-sonnet-5-5", hint: "key: console.anthropic.com" },
+    ProviderChoice { name: "openai", label: "OpenAI - ChatGPT / GPT models", suggested: "gpt-6.3-astra", hint: "key: platform.openai.com" },
+    ProviderChoice { name: "gemini", label: "Google - Gemini", suggested: "gemini-3-pro-preview", hint: "key: aistudio.google.com" },
+    ProviderChoice { name: "deepseek", label: "DeepSeek", suggested: "deepseek-v4-flash", hint: "key: platform.deepseek.com" },
+    ProviderChoice { name: "moonshot", label: "Moonshot - Kimi", suggested: "kimi-k3.1-pro", hint: "key: platform.moonshot.ai (China: base https://api.moonshot.cn/v1)" },
+    ProviderChoice { name: "minimax", label: "MiniMax", suggested: "MiniMax-M3", hint: "key: platform.minimax.io (China: base https://api.minimaxi.com/v1)" },
+    ProviderChoice { name: "zhipu", label: "Z.ai - GLM", suggested: "glm-5", hint: "key: z.ai (Coding Plan: base https://api.z.ai/api/coding/paas/v4)" },
+    ProviderChoice { name: "dashscope", label: "Alibaba - Qwen (DashScope)", suggested: "qwen-plus", hint: "key: Alibaba Cloud Model Studio (China: base https://dashscope.aliyuncs.com/compatible-mode/v1)" },
+    ProviderChoice { name: "groq", label: "Groq (fast open models)", suggested: "llama-3.3-70b-versatile", hint: "key: console.groq.com" },
+    ProviderChoice { name: "openrouter", label: "OpenRouter (one key, many vendors)", suggested: "anthropic/claude-sonnet-5-5", hint: "key: openrouter.ai/keys" },
+    ProviderChoice { name: "ollama", label: "Ollama (local, no key)", suggested: "", hint: "start the Ollama app, or run `ollama serve`" },
+    ProviderChoice { name: "lmstudio", label: "LM Studio (local, no key)", suggested: "", hint: "LM Studio > Developer > Start Server" },
+    ProviderChoice { name: "llamacpp", label: "llama.cpp llama-server (local, no key)", suggested: "", hint: "run `llama-server -m <model.gguf> --jinja` (--jinja enables tool calls)" },
+    ProviderChoice { name: "jan", label: "Jan (local, no key)", suggested: "", hint: "Jan > Settings > Local API Server > Start" },
+    ProviderChoice { name: "vllm", label: "vLLM / other OpenAI-compatible server", suggested: "", hint: "any server with /v1/chat/completions (LocalAI, KoboldCpp, text-generation-webui, ...)" },
+];
+
+fn provider_slot<'a>(config: &'a mut Config, name: &str) -> Option<&'a mut metis_core::config::schema::ProviderConfig> {
+    let p = &mut config.providers;
+    Some(match name {
+        "anthropic" => &mut p.anthropic,
+        "openai" => &mut p.openai,
+        "openrouter" => &mut p.openrouter,
+        "deepseek" => &mut p.deepseek,
+        "groq" => &mut p.groq,
+        "zhipu" => &mut p.zhipu,
+        "dashscope" => &mut p.dashscope,
+        "vllm" => &mut p.vllm,
+        "gemini" => &mut p.gemini,
+        "moonshot" => &mut p.moonshot,
+        "minimax" => &mut p.minimax,
+        "aihubmix" => &mut p.aihubmix,
+        "ollama" => &mut p.ollama,
+        "lmstudio" => &mut p.lmstudio,
+        "llamacpp" => &mut p.llamacpp,
+        "jan" => &mut p.jan,
+        _ => return None,
+    })
+}
+
+/// Ask the provider which models this key (or local server) can use.
+///
+/// Onboarding is synchronous and may already be inside a Tokio runtime, so
+/// the lookup runs on its own thread with its own small runtime.
+fn fetch_models(
+    name: &'static str,
+    provider: metis_core::config::schema::ProviderConfig,
+) -> std::result::Result<Vec<metis_providers::DiscoveredModel>, String> {
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut map = std::collections::HashMap::new();
+        map.insert(name.to_string(), provider);
+        let (models, errors) = rt.block_on(metis_providers::discover_models(&map));
+        if models.is_empty() {
+            Err(errors.join("; "))
+        } else {
+            Ok(models)
+        }
+    })
+    .join()
+    .unwrap_or_else(|_| Err("model lookup crashed".into()))
+}
+
+/// Let the user pick one of `models`; returns the config-file model id.
+fn pick_model(models: &[metis_providers::DiscoveredModel], suggested: &str) -> Result<String> {
+    const PAGE: usize = 30;
+    let default = models
+        .iter()
+        .position(|m| m.raw_id.eq_ignore_ascii_case(suggested) || m.id.eq_ignore_ascii_case(suggested))
+        .unwrap_or(0);
+    let mut filter = String::new();
+    loop {
+        let shown: Vec<(usize, &metis_providers::DiscoveredModel)> = models
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| filter.is_empty() || m.raw_id.to_lowercase().contains(&filter))
+            .collect();
+        if shown.is_empty() {
+            println!("  No model matches '{filter}'.");
+            if prompt_yn(&format!("  Use '{filter}' as the model id anyway?"), false)? {
+                return Ok(filter);
+            }
+            filter.clear();
+            continue;
+        }
+        println!("  Available models ({}):", shown.len());
+        for (i, m) in shown.iter().take(PAGE) {
+            let mark = if *i == default { "  <- suggested" } else { "" };
+            let chat_only = if m.is_chat_only() { "  (no tool calling)" } else { "" };
+            println!("    {:>3}) {}{}{}", i + 1, m.raw_id, chat_only.yellow(), mark.green());
+        }
+        if shown.len() > PAGE {
+            println!("    ... {} more - type part of a name to narrow the list", shown.len() - PAGE);
+        }
+        let line = read_line(&format!(
+            "  Number, text to filter, or Enter for {}: ",
+            models[default].raw_id
+        ))?;
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(models[default].id.clone());
+        }
+        if let Ok(n) = line.parse::<usize>() {
+            if (1..=models.len()).contains(&n) {
+                return Ok(models[n - 1].id.clone());
+            }
+            println!("  Please enter a number from the list.");
+            continue;
+        }
+        if let Some(m) = models.iter().find(|m| m.raw_id.eq_ignore_ascii_case(line)) {
+            return Ok(m.id.clone());
+        }
+        filter = line.to_lowercase();
+    }
+}
+
 /// Returns `true` if config was modified.
 fn configure_provider_and_model(config: &mut Config) -> Result<bool> {
-    println!("  LLM provider (API key input is echoed in this terminal):");
-    println!("    1) OpenRouter (multi-model gateway)");
-    println!("    2) Anthropic (Claude direct)");
-    println!("    3) OpenAI");
-    println!("    4) DeepSeek");
-    println!("    5) Groq");
-    println!("    6) Google Gemini");
-    println!("    7) MiniMax (direct API, platform.minimax.io)");
-    println!("    8) Skip");
-    let choice = loop {
-        let line = read_line("  Enter choice [1-8, default 8]: ")?;
-        let c = if line.is_empty() { "8".to_string() } else { line };
-        match c.as_str() {
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => break c,
-            _ => println!("  Enter a number from 1 to 8."),
+    let mut labels: Vec<&str> = PROVIDER_CHOICES.iter().map(|c| c.label).collect();
+    labels.push("Skip");
+    let skip = labels.len() - 1;
+    let idx = prompt_choice(
+        "  LLM provider (API key input is echoed in this terminal):",
+        &labels,
+        skip,
+    )?;
+    if idx == skip {
+        return Ok(false);
+    }
+    let choice = &PROVIDER_CHOICES[idx];
+    let Some(spec) = metis_providers::registry::find_by_name(choice.name) else {
+        return Ok(false);
+    };
+    let default_base = spec.default_api_base.unwrap_or("");
+    println!("  {}", choice.hint.dimmed());
+
+    let mut provider = provider_slot(config, choice.name)
+        .map(|p| p.clone())
+        .unwrap_or_default();
+
+    if !spec.is_local {
+        let have = !provider.api_key.is_empty();
+        let prompt = if have {
+            "  Paste API key (Enter = keep the saved key): "
+        } else {
+            "  Paste API key (Enter to skip): "
+        };
+        let key = read_line(prompt)?;
+        if !key.is_empty() {
+            provider.api_key = key;
+        } else if !have {
+            println!("  {}", "Skipped - no API key stored.".dimmed());
+            return Ok(false);
+        }
+    }
+
+    let current_base = provider.api_base.clone().unwrap_or_else(|| default_base.to_string());
+    let base = read_line(&format!(
+        "  {} URL (Enter = {}): ",
+        if spec.is_local { "Server" } else { "API base" },
+        if current_base.is_empty() { "none" } else { &current_base }
+    ))?;
+    let base = if base.is_empty() { current_base } else { base.trim_end_matches('/').to_string() };
+    provider.api_base = (!base.is_empty() && base != default_base).then_some(base.clone());
+
+    println!("  {}", "Looking up the models you can use...".dimmed());
+    let model_id = match fetch_models(choice.name, provider.clone()) {
+        Ok(models) => pick_model(&models, choice.suggested)?,
+        Err(e) => {
+            if spec.is_local {
+                println!(
+                    "  {} Could not reach {} at {} ({e}).",
+                    "!".yellow(),
+                    spec.display_name,
+                    if base.is_empty() { "?" } else { &base }
+                );
+                println!("    {}", choice.hint.dimmed());
+            } else {
+                println!("  {} Could not list models ({e}). Check the key, or type a model id.", "!".yellow());
+            }
+            let typed = if choice.suggested.is_empty() {
+                prompt_nonempty("  Model id: ")?
+            } else {
+                let t = read_line(&format!("  Model id (Enter = {}): ", choice.suggested))?;
+                if t.is_empty() { choice.suggested.to_string() } else { t }
+            };
+            metis_providers::registry::qualified_model_id(&typed, spec)
         }
     };
 
-    if choice == "8" {
-        return Ok(false);
+    if let Some(slot) = provider_slot(config, choice.name) {
+        *slot = provider;
     }
-
-    let default_model = match choice.as_str() {
-        "1" | "2" => "anthropic/claude-sonnet-4-20250514",
-        "3" => "openai/gpt-4o",
-        "4" => "deepseek/deepseek-chat",
-        "5" => "groq/llama-3.3-70b-versatile",
-        "6" => "gemini/gemini-2.0-flash",
-        "7" => "MiniMax-M2",
-        _ => return Ok(false),
-    };
-
-    let key = read_line("  Paste API key (Enter to skip): ")?;
-    if key.is_empty() {
-        println!("  {}", "Skipped — no API key stored.".dimmed());
-        return Ok(false);
-    }
-    match choice.as_str() {
-        "1" => config.providers.openrouter.api_key = key,
-        "2" => config.providers.anthropic.api_key = key,
-        "3" => config.providers.openai.api_key = key,
-        "4" => config.providers.deepseek.api_key = key,
-        "5" => config.providers.groq.api_key = key,
-        "6" => config.providers.gemini.api_key = key,
-        "7" => config.providers.minimax.api_key = key,
-        _ => {}
-    }
-
-    println!("  Suggested default model: {}", default_model.dimmed());
-    let model_line = read_line("  Model id (Enter = use suggestion above): ")?;
-    if model_line.is_empty() {
-        config.agents.defaults.model = default_model.to_string();
-    } else {
-        config.agents.defaults.model = model_line;
-    }
-
+    config.agents.defaults.model = model_id;
     println!(
         "  {} model set to {}",
         "✓".green(),
